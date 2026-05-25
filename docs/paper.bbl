@@ -1,0 +1,79 @@
+\begin{thebibliography}{10}
+\def\selectlanguageifdefined#1{
+\expandafter\ifx\csname date#1\endcsname\relax
+\else\selectlanguage{#1}\fi}
+\providecommand*{\href}[2]{{\small #2}}
+\providecommand*{\url}[1]{{\small #1}}
+\providecommand*{\BibUrl}[1]{\url{#1}}
+\providecommand{\BibAnnote}[1]{}
+\providecommand*{\BibEmph}[1]{#1}
+
+\bibitem{letterboxd}
+\selectlanguageifdefined{english}
+Letterboxd --- Social film discovery [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://letterboxd.com} (online; accessed: 27.03.2026).
+
+\bibitem{livelib}
+\selectlanguageifdefined{russian}
+LiveLib --- сервис для читателей [{Электронный
+  ресурс}]. "---
+\newblock [{Б.\ м.}~: {б.\ и.}]. "---
+\newblock URL: \BibUrl{https://www.livelib.ru} ({дата обращения}:
+  27.03.2026).
+
+\bibitem{imdb}
+\selectlanguageifdefined{english}
+IMDb --- Internet Movie Database [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://www.imdb.com} (online; accessed: 27.03.2026).
+
+\bibitem{goodreads}
+\selectlanguageifdefined{english}
+Goodreads --- Meet your next favorite book [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://www.goodreads.com} (online; accessed:
+  27.03.2026).
+
+\bibitem{vue_docs}
+\selectlanguageifdefined{english}
+Vue.js Documentation [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://vuejs.org/guide/introduction} (online; accessed:
+  27.03.2026).
+
+\bibitem{go_docs}
+\selectlanguageifdefined{english}
+The Go Programming Language [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://go.dev/doc/} (online; accessed: 27.03.2026).
+
+\bibitem{gin_docs}
+\selectlanguageifdefined{english}
+Gin Web Framework Documentation [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://gin-gonic.com/docs/} (online; accessed:
+  27.03.2026).
+
+\bibitem{postgresql_docs}
+\selectlanguageifdefined{english}
+PostgreSQL 16 Documentation [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://www.postgresql.org/docs/16/} (online; accessed:
+  27.03.2026).
+
+\bibitem{gorm_docs}
+\selectlanguageifdefined{english}
+GORM: The Fantastic ORM Library for Golang [Electronic resource]. "---
+\newblock [S.\ l.~: s.\ n.]. "---
+\newblock URL: \BibUrl{https://gorm.io/docs/} (online; accessed: 27.03.2026).
+
+\bibitem{gost_report}
+\selectlanguageifdefined{russian}
+ГОСТ 7.32-2017. Отчет о
+  научно-исследовательской работе.
+  Структура и правила оформления [{Текст}].
+  "---
+\newblock 2017.
+
+\end{thebibliography}

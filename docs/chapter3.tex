@@ -1,0 +1,506 @@
+
+\section*{Глава 3. Разработка веб-приложения}
+\addcontentsline{toc}{section}{Глава 3. Разработка веб-приложения}
+\stepcounter{section}
+
+\subsection{Разработка базовой структуры приложения и вёрстка шаблонов страниц}
+
+В рамках задачи 3.1 реализована компонентная структура фронтенд-части на
+базе \textbf{Vue.js 3}~\cite{vue_docs} с клиентской маршрутизацией и
+адаптивной вёрсткой, а также серверная часть на \textbf{Go}~\cite{go_docs}
++ \textbf{Gin}~\cite{gin_docs}.
+
+\subsubsection*{Структура фронтенд-части}
+
+Клиентская часть разделена на компоненты-представления (\textit{views}),
+переиспользуемые элементы (\texttt{components}), хранилища \textbf{Pinia}
+(\textit{stores}) и HTTP-модуль \texttt{api/index.js}.
+
+Маршрутизация реализована на \textbf{Vue Router~4} с ленивой загрузкой
+компонентов через динамические импорты и мета-полями для управления доступом
+(листинг~\ref{lst:router}).
+
+\begin{lstlisting}[caption={Конфигурация маршрутов приложения (router/index.js)}, label={lst:router}]
+const routes = [
+  { path: '/', redirect: '/catalog' },
+  { path: '/catalog',
+    component: () => import('@/views/CatalogView.vue'),
+    meta: { title: 'Каталог' } },
+  { path: '/media/:id',
+    component: () => import('@/views/MediaView.vue') },
+  { path: '/reviews/new',
+    component: () => import('@/views/ReviewFormView.vue'),
+    meta: { requiresAuth: true } },
+  { path: '/admin/media/new',
+    component: () => import('@/views/AdminMediaFormView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true } },
+  { path: '/login',
+    component: () => import('@/views/LoginView.vue'),
+    meta: { guestOnly: true } },
+]
+\end{lstlisting}
+
+Навигационный guard \texttt{router.beforeEach} инициализирует состояние
+авторизации через \texttt{auth.fetchMe()} и перенаправляет пользователей
+согласно мета-полям \texttt{requiresAuth}, \texttt{requiresAdmin}
+и \texttt{guestOnly}.
+
+\subsubsection*{Базовые компоненты интерфейса}
+
+Единый шаблон страницы в \texttt{App.vue} включает фиксированную шапку
+(\texttt{AppHeader.vue}), область контента (\texttt{<RouterView>}) и
+футер (\texttt{AppFooter.vue}). \texttt{AppHeader} содержит логотип,
+поле поиска и адаптивное меню навигации. Уведомления управляются
+хранилищем \texttt{stores/notification.js}. Глобальный обработчик
+\texttt{unauthorized} при получении кода~401 очищает состояние
+авторизации и перенаправляет на страницу входа.
+
+\subsubsection*{Адаптивная вёрстка}
+
+Стилизация выполнена посредством \textbf{Tailwind CSS}. Адаптивность
+в диапазоне 320--1920 пикселей обеспечивается брейкпоинтами \texttt{sm},
+\texttt{md}, \texttt{lg} и \texttt{xl}. Например, сетка карточек каталога
+задаётся классами от \texttt{grid-cols-2} на мобильных до
+\texttt{xl:grid-cols-5} на широких экранах без единой медиа-директивы
+в CSS-файлах.
+
+\subsubsection*{Структура серверной части}
+
+Точка входа \texttt{cmd/server/main.go} инициализирует конфигурацию,
+подключение к базе данных и регистрирует группы маршрутов API:
+\texttt{/api/auth}, \texttt{/api/media}, \texttt{/api/reviews},
+\texttt{/api/users} и \texttt{/api/admin}. К каждой группе применяется
+цепочка middleware: \texttt{CORS} --- для всего API, \texttt{Auth} ---
+для защищённых эндпоинтов, \texttt{Admin} --- для административных.
+
+\subsection{Реализация аутентификации и авторизации}
+
+Согласно задаче 3.2, реализована ролевая модель доступа (гость,
+пользователь, администратор) на основе \textbf{JWT} с хранением токена
+в \texttt{httpOnly}-куке, что защищает от XSS-атак.
+
+\subsubsection*{Генерация и верификация токенов}
+
+Структура клеймов \texttt{Claims} содержит \texttt{UserID}, \texttt{role}
+и стандартные поля срока действия. Токен подписывается алгоритмом
+\textbf{HS256}, срок действия --- 7 суток (листинг~\ref{lst:jwt_gen}).
+
+\begin{lstlisting}[caption={Генерация JWT-токена (middleware/auth.go)}, label={lst:jwt_gen}]
+func GenerateToken(userID uuid.UUID, role, secret string) (string, error) {
+    claims := Claims{
+        UserID: userID,
+        Role:   role,
+        RegisteredClaims: jwt.RegisteredClaims{
+            ExpiresAt: jwt.NewNumericDate(
+                time.Now().Add(7 * 24 * time.Hour)),
+            IssuedAt: jwt.NewNumericDate(time.Now()),
+        },
+    }
+    token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+    return token.SignedString([]byte(secret))
+}
+\end{lstlisting}
+
+\subsubsection*{Middleware авторизации}
+
+Пакет \texttt{middleware} содержит три обёртки Gin:
+\begin{itemize}
+    \item \texttt{Auth(cfg)} --- обязательная авторизация: верифицирует
+    токен из куки, при ошибке возвращает HTTP~401.
+    \item \texttt{OptionalAuth(cfg)} --- аналогично, но не прерывает
+    обработку при отсутствии токена.
+    \item \texttt{Admin()} --- при роли, отличной от \texttt{"admin"},
+    возвращает HTTP~403.
+\end{itemize}
+
+\subsubsection*{Обработчики аутентификации}
+
+Обработчик \texttt{Register} валидирует входные данные тегами
+\texttt{binding}, хэширует пароль алгоритмом \texttt{bcrypt} с
+коэффициентом~12 и устанавливает JWT-куку (листинг~\ref{lst:register}).
+
+\begin{lstlisting}[caption={Обработчик регистрации пользователя (handlers/auth.go)}, label={lst:register}]
+func Register(db *gorm.DB, cfg *config.Config) gin.HandlerFunc {
+    return func(c *gin.Context) {
+        var input registerInput
+        if err := c.ShouldBindJSON(&input); err != nil {
+            c.JSON(http.StatusBadRequest,
+                gin.H{"error": "Проверьте правильность заполнения полей"})
+            return
+        }
+        hash, _ := bcrypt.GenerateFromPassword([]byte(input.Password), 12)
+        user := models.User{
+            Username: input.Username, Nickname: input.Nickname,
+            Email: input.Email, PasswordHash: string(hash),
+        }
+        if err := db.Create(&user).Error; err != nil {
+            c.JSON(http.StatusConflict,
+                gin.H{"error": "Логин или email уже занят"})
+            return
+        }
+        tokenStr, _ := middleware.GenerateToken(
+            user.ID, user.Role, cfg.JWTSecret)
+        c.SetCookie("token", tokenStr, 7*24*3600, "/", "", false, true)
+        c.JSON(http.StatusCreated, gin.H{"user": user})
+    }
+}
+\end{lstlisting}
+
+Обработчики \texttt{Login} и \texttt{Me} дополнительно проверяют флаг
+\texttt{IsBlocked}: заблокированному пользователю возвращается HTTP~403,
+а \texttt{Me} аннулирует куку при изменении статуса блокировки,
+немедленно завершая сессию.
+
+\subsubsection*{Авторизация на стороне клиента}
+
+Состояние авторизации управляется хранилищем Pinia
+\texttt{stores/auth.js} с реактивным полем \texttt{user},
+вычисляемыми свойствами \texttt{isLoggedIn} и \texttt{isAdmin},
+а также действиями \texttt{login}, \texttt{register}, \texttt{logout}
+и \texttt{fetchMe}. Axios сконфигурирован с
+\texttt{withCredentials: true} для автоматической передачи куки.
+
+\subsection{Реализация функциональности управления рецензиями}
+
+В рамках задачи 3.3 реализован полный CRUD для рецензий и произведений,
+каталог с фильтрацией и клиентские компоненты.
+
+\subsubsection*{Управление произведениями}
+
+Обработчики \texttt{CreateMedia}, \texttt{UpdateMedia} и
+\texttt{DeleteMedia} защищены middleware \texttt{Auth} и \texttt{Admin}.
+Эндпоинт \texttt{GET /api/media} поддерживает фильтрацию по типу,
+жанру и полнотекстовый поиск через \texttt{ILIKE}, сортировку
+и постраничную выдачу (до 100 записей). Параметры фильтрации и
+пагинации отражаются в URL; поисковый запрос обновляется с задержкой
+400~мс (\textit{debounce}).
+
+\subsubsection*{Управление рецензиями}
+
+Обработчик \texttt{CreateReview} проверяет отсутствие ранее написанной
+рецензии того же пользователя на то же произведение. Входные данные
+включают оценку (1--10), текст, признак спойлера и пользовательские
+теги (листинг~\ref{lst:create_review}).
+
+\begin{lstlisting}[caption={Структура входных данных и создание тегов (handlers/review.go)}, label={lst:create_review}]
+type reviewInput struct {
+    Rating    int      `json:"rating"`
+    Body      string   `json:"body"`
+    IsSpoiler bool     `json:"is_spoiler"`
+    Tags      []string `json:"tags"`
+}
+
+func findOrCreateTags(db *gorm.DB, names []string) []models.Tag {
+    result := make([]models.Tag, 0, len(names))
+    seen   := make(map[string]struct{})
+    for _, name := range names {
+        name = strings.ToLower(strings.TrimSpace(name))
+        if name == "" || len([]rune(name)) > 50 {
+            continue
+        }
+        if _, ok := seen[name]; ok { continue }
+        seen[name] = struct{}{}
+        var tag models.Tag
+        db.Where("name = ?", name).
+            FirstOrCreate(&tag, models.Tag{Name: name})
+        result = append(result, tag)
+        if len(result) >= 10 { break }
+    }
+    return result
+}
+
+// В CreateReview и UpdateReview:
+review.Tags = findOrCreateTags(db, input.Tags)
+\end{lstlisting}
+
+Обработчики \texttt{UpdateReview} и \texttt{DeleteReview} допускают
+изменение только автором или администратором.
+
+\subsubsection*{Клиентские компоненты работы с рецензиями}
+
+Компонент \texttt{ReviewFormView.vue} поддерживает два режима: создание
+(POST) и редактирование (PUT) --- в зависимости от наличия параметра
+\texttt{:id} в маршруте. Форма включает \texttt{StarRating.vue},
+текстовое поле с счётчиком символов, поле тегов в формате хэштегов
+и чекбокс спойлера. Теги разбираются вычисляемым свойством
+\texttt{parsedTags} и передаются на сервер, который применяет
+логику \textit{find-or-create} (максимум 10 тегов, до 50 символов каждый).
+
+Компонент \texttt{MediaView.vue} отображает обложку, атрибуты,
+агрегированный рейтинг, связанные произведения и список рецензий
+с сортировкой и постраничной загрузкой.
+
+\subsubsection*{Модерация рецензий}
+
+Модель \texttt{Review} содержит поле \texttt{Status} с тремя
+значениями: \texttt{"pending"}, \texttt{"approved"} и
+\texttt{"rejected"} (по умолчанию~--- \texttt{"pending"}). Все
+публичные эндпоинты возвращают только одобренные рецензии; при
+редактировании пользователем статус сбрасывается до \texttt{"pending"}.
+
+Для администратора реализованы два защищённых эндпоинта:
+\begin{itemize}
+    \item \texttt{GET /api/admin/reviews} --- постраничный список
+    рецензий со статусом \texttt{pending}.
+    \item \texttt{PUT /api/admin/reviews/:id/moderate} --- смена
+    статуса действием \texttt{approve} или \texttt{reject}.
+\end{itemize}
+
+Компонент \texttt{AdminModerationView.vue} отображает очередь
+модерации с кнопками <<Опубликовать>> и <<Отклонить>>. Компонент
+\texttt{ReviewCard.vue} показывает цветовой бейдж статуса
+(\texttt{"pending"} или \texttt{"rejected"}) только автору.
+Агрегированные показатели произведений учитывают исключительно
+одобренные рецензии (условие \texttt{status~=~'approved'}).
+
+\subsection{Реализация социальных функций платформы}
+
+В соответствии с задачей 3.4 реализованы механизм подписок,
+двухрежимная лента активности, система лайков и страница профиля.
+
+\subsubsection*{Механизм подписок}
+
+Подписка и отписка обслуживаются эндпоинтами:
+\begin{itemize}
+    \item \texttt{POST /api/users/:id/follow} --- создать подписку.
+    \item \texttt{DELETE /api/users/:id/follow} --- удалить подписку.
+\end{itemize}
+
+Составной первичный ключ \texttt{(follower\_id, following\_id)}
+исключает дублирование на уровне базы данных; подписка на самого
+себя отклоняется с кодом~400. Обработчик \texttt{GetUser} для
+авторизованных пользователей возвращает поле \texttt{is\_following}.
+
+\subsubsection*{Лента активности}
+
+Обработчик \texttt{Feed} (листинг~\ref{lst:feed}) поддерживает
+два режима параметром \texttt{mode}:
+\begin{itemize}
+    \item \texttt{popular} --- популярные рецензии за 30 дней;
+    доступен анонимным пользователям.
+    \item \texttt{subscriptions} --- рецензии подписок в обратном
+    хронологическом порядке; требует авторизации.
+\end{itemize}
+
+\begin{lstlisting}[caption={Обработчик ленты активности (handlers/feed.go)}, label={lst:feed}]
+func Feed(db *gorm.DB) gin.HandlerFunc {
+    return func(c *gin.Context) {
+        userID, _ := c.Get("userID")
+        mode     := c.DefaultQuery("mode", "subscriptions")
+
+        q := db.Model(&models.Review{}).
+            Preload("User").Preload("MediaItem.Genre").Preload("Tags")
+
+        if mode == "popular" {
+            since := time.Now().AddDate(0, 0, -30)
+            q = q.Where("reviews.created_at >= ?", since).
+                Order("likes_count DESC, created_at DESC")
+        } else {
+            followingSubQuery := db.Model(&models.Subscription{}).
+                Select("following_id").
+                Where("follower_id = ?", userID)
+            q = q.Where("user_id IN (?)", followingSubQuery).
+                Order("created_at DESC")
+        }
+        // пагинация и маркировка лайков опущены для краткости
+    }
+}
+\end{lstlisting}
+
+Вспомогательная функция \texttt{markIsLiked} одним запросом
+проставляет поле \texttt{IsLiked} для всех рецензий текущей страницы.
+
+\subsubsection*{Система лайков}
+
+{\emergencystretch=3em
+Обработчики \texttt{LikeReview} и \texttt{UnlikeReview} управляют
+таблицей \texttt{review\_likes}. GORM-хуки \texttt{AfterCreate} и
+\texttt{AfterDelete} модели \texttt{ReviewLike} атомарно обновляют
+счётчик \texttt{likes\_count} оператором
+\texttt{UPDATE \ldots{} SET likes\_count = likes\_count~$\pm$~1},
+что исключает гонку данных при конкурентных запросах.
+\par}
+
+\subsubsection*{Страница профиля пользователя}
+
+Компонент \texttt{ProfileView.vue} отображает аватар, имя, псевдоним,
+биографию и четыре счётчика: рецензии, подписчики, подписки, средняя
+оценка. Для собственного профиля доступны редактирование данных,
+загрузка аватара и экспорт рецензий в CSV; для чужого --- кнопка
+подписки/отписки. Администратору дополнительно доступны элементы
+модерации аккаунта через эндпоинты \texttt{/api/admin/users/:id}.
+
+\subsection{Реализация агрегирования и отображения статистики}
+
+В рамках задачи 3.5 реализованы автоматический пересчёт показателей
+произведения, эндпоинт топ-произведений и статистика профиля.
+
+\subsubsection*{Автоматическое обновление показателей произведения}
+
+Поля \texttt{avg\_rating} и \texttt{reviews\_count} таблицы
+\texttt{media\_items} обновляются GORM-хуками~\cite{gorm_docs} при
+каждом создании, изменении и удалении рецензии
+(листинг~\ref{lst:update_stats}).
+
+\begin{lstlisting}[caption={Пересчёт статистики произведения (models/review.go)}, label={lst:update_stats}]
+func (r *Review) AfterCreate(tx *gorm.DB) error {
+    return updateMediaStats(tx, r.MediaItemID)
+}
+
+func (r *Review) AfterDelete(tx *gorm.DB) error {
+    return updateMediaStats(tx, r.MediaItemID)
+}
+
+func updateMediaStats(tx *gorm.DB, mediaItemID uuid.UUID) error {
+    return tx.Exec(`
+        UPDATE media_items
+        SET avg_rating = COALESCE(
+                (SELECT ROUND(AVG(rating)::numeric, 1)
+                 FROM reviews
+                 WHERE media_item_id = ? AND status = 'approved'), 0),
+            reviews_count = (
+                SELECT COUNT(*) FROM reviews
+                WHERE media_item_id = ? AND status = 'approved')
+        WHERE id = ?
+    `, mediaItemID, mediaItemID, mediaItemID).Error
+}
+\end{lstlisting}
+
+При старте сервера функция \texttt{RepairCounters} выполняет полный
+пересчёт показателей всех произведений для обеспечения целостности
+данных после ручных изменений в базе данных.
+
+\subsubsection*{Топ-произведений и статистика пользователя}
+
+Эндпоинт \texttt{GET /api/stats/top} возвращает произведения
+с наивысшим рейтингом с фильтрами по типу и жанру; произведения
+без рецензий исключаются условием \texttt{reviews\_count > 0}.
+Обработчик \texttt{GetUser} вычисляет четыре агрегированных
+показателя профиля (число рецензий, подписчики, подписки, средняя
+оценка) четырьмя запросами \texttt{COUNT}/\texttt{AVG} и возвращает
+их вместе с объектом пользователя.
+
+\subsection{Реализация загрузки файлов и экспорта данных}
+
+Согласно задаче 3.6, реализованы загрузка изображений и экспорт
+рецензий в CSV.
+
+\subsubsection*{Загрузка изображений}
+
+Функция \texttt{saveUploadedFile} (листинг~\ref{lst:upload}) проверяет
+размер файла (не более 5~МБ) и MIME-тип по первым~512 байтам
+содержимого \\
+(\texttt{http.DetectContentType}), что исключает подмену
+типа через поддельный заголовок запроса. Допустимые форматы: JPEG,
+PNG, WebP. Файл сохраняется с UUID-именем в поддиректорию
+\texttt{uploads/avatars} или \texttt{uploads/covers}; предыдущий
+файл удаляется функцией \texttt{removeOldFile}.
+
+\begin{lstlisting}[caption={Вспомогательная функция загрузки файла (handlers/upload.go)}, label={lst:upload}]
+var allowedMIME = map[string]string{
+    "image/jpeg": ".jpg",
+    "image/png":  ".png",
+    "image/webp": ".webp",
+}
+
+func saveUploadedFile(r *http.Request, formField, subDir string) (string, error) {
+    file, header, err := r.FormFile(formField)
+    if err != nil { return "", fmt.Errorf("файл не предоставлен") }
+    defer file.Close()
+    if header.Size > 5<<20 { return "", fmt.Errorf("файл превышает 5 МБ") }
+
+    buf := make([]byte, 512)
+    n, _ := file.Read(buf)
+    ext, ok := allowedMIME[http.DetectContentType(buf[:n])]
+    if !ok { return "", fmt.Errorf("недопустимый формат файла") }
+    file.Seek(0, io.SeekStart)
+
+    filename := uuid.New().String() + ext
+    dst, _ := os.Create(filepath.Join(".", "uploads", subDir, filename))
+    defer dst.Close()
+    io.Copy(dst, file)
+    return "/uploads/" + subDir + "/" + filename, nil
+}
+\end{lstlisting}
+
+Загрузка аватара доступна любому авторизованному пользователю через
+эндпоинт \texttt{POST /api/users/me/avatar}; загрузка обложки ---
+только администраторам (\texttt{POST /api/media/:id/cover}). Nginx
+отдаёт статические файлы директории \texttt{/uploads} с заголовком
+\texttt{Cache-Control: max-age=2592000} (30~суток).
+
+\subsubsection*{Экспорт рецензий в CSV}
+
+Обработчик \texttt{ExportReviews} по эндпоинту\\
+\texttt{GET /api/users/me/reviews/export}
+формирует CSV-файл рецензий пользователя (листинг~\ref{lst:export}).
+
+\begin{lstlisting}[caption={Обработчик экспорта рецензий в CSV (handlers/user.go)}, label={lst:export}]
+func ExportReviews(db *gorm.DB) gin.HandlerFunc {
+    return func(c *gin.Context) {
+        userID, _ := c.Get("userID")
+        var reviews []models.Review
+        db.Preload("MediaItem").Preload("Tags").
+            Where("user_id = ?", userID).
+            Order("created_at DESC").Find(&reviews)
+
+        c.Header("Content-Type", "text/csv; charset=utf-8")
+        c.Header("Content-Disposition",
+            `attachment; filename="reviews.csv"`)
+        c.Writer.Write([]byte{0xEF, 0xBB, 0xBF}) // BOM для Excel
+
+        w := csv.NewWriter(c.Writer)
+        w.Write([]string{
+            "ID", "Произведение", "Тип", "Оценка",
+            "Текст рецензии", "Спойлер", "Дата",
+        })
+        for _, r := range reviews {
+            title, mediaType := "", ""
+            if r.MediaItem != nil {
+                title, mediaType = r.MediaItem.Title, r.MediaItem.Type
+            }
+            spoiler := "Нет"
+            if r.IsSpoiler { spoiler = "Да" }
+            w.Write([]string{
+                r.ID.String(), title, mediaType,
+                strconv.Itoa(r.Rating), r.Body,
+                spoiler, r.CreatedAt.Format(time.RFC3339),
+            })
+        }
+        w.Flush()
+    }
+}
+\end{lstlisting}
+
+Заголовок \texttt{Content-Disposition: attachment} инициирует
+скачивание файла браузером. BOM-сигнатура (\texttt{0xEF,~0xBB,~0xBF})
+обеспечивает корректное отображение кириллицы в Microsoft Excel.
+
+По итогам разработки сформулированы следующие выводы:
+
+\begin{itemize}
+    \item Компонентная архитектура Vue.js~3 с разделением на
+    \textit{views}, \textit{components} и \textit{stores} обеспечила
+    чёткое разграничение ответственности; навигационные guards
+    реализуют ролевую модель доступа, спроектированную в главе~2.
+
+    \item {\emergencystretch=3em
+    JWT через \texttt{httpOnly}-куки и трёхуровневое middleware
+    (\texttt{Auth}, \texttt{OptionalAuth}, \texttt{Admin}) обеспечивают
+    безопасное разграничение доступа без дублирования логики проверки
+    прав на каждом эндпоинте.\par}
+
+    \item GORM-хуки на моделях \texttt{Review} и \texttt{ReviewLike}
+    поддерживают согласованность агрегированных показателей
+    (\texttt{avg\_rating}, \texttt{reviews\_count}, \texttt{likes\_count})
+    атомарными SQL-запросами без триггеров СУБД.
+
+    \item Социальные функции (подписки, лента, лайки, профиль),
+    загрузка файлов с валидацией MIME-типа по содержимому и экспорт
+    CSV с BOM-заголовком соответствуют требованиям раздела~1.3.
+
+    \item Модерация реализована через поле \texttt{status} в модели
+    \texttt{Review} и два административных эндпоинта; публичные
+    запросы фильтруются по значению \texttt{approved}, агрегированные
+    показатели вычисляются только по опубликованным рецензиям.
+\end{itemize}

@@ -1,0 +1,58 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kritika
+      POSTGRES_USER: kritika
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-kritika_secret}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kritika"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - 5400:5432
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: kritika
+      DB_PASSWORD: ${DB_PASSWORD:-kritika_secret}
+      DB_NAME: kritika
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-at-least-32-random-chars!!}
+      PORT: 8080
+      FRONTEND_URL: http://localhost
+    volumes:
+      - uploads_data:/app/uploads
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  nginx:
+    image: nginx:1.25-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+      - frontend
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  postgres_data:
+  uploads_data:
