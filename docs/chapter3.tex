@@ -241,7 +241,7 @@ review.Tags = findOrCreateTags(db, input.Tags)
 Для администратора реализованы два защищённых эндпоинта:
 \begin{itemize}
     \item \texttt{GET /api/admin/reviews} --- постраничный список
-    рецензий со статусом \texttt{pending}.
+    рецензий со статусом \texttt{pending};
     \item \texttt{PUT /api/admin/reviews/:id/moderate} --- смена
     статуса действием \texttt{approve} или \texttt{reject}.
 \end{itemize}
@@ -262,7 +262,7 @@ review.Tags = findOrCreateTags(db, input.Tags)
 
 Подписка и отписка обслуживаются эндпоинтами:
 \begin{itemize}
-    \item \texttt{POST /api/users/:id/follow} --- создать подписку.
+    \item \texttt{POST /api/users/:id/follow} --- создать подписку;
     \item \texttt{DELETE /api/users/:id/follow} --- удалить подписку.
 \end{itemize}
 
@@ -277,7 +277,7 @@ review.Tags = findOrCreateTags(db, input.Tags)
 два режима параметром \texttt{mode}:
 \begin{itemize}
     \item \texttt{popular} --- популярные рецензии за 30 дней;
-    доступен анонимным пользователям.
+    доступен анонимным пользователям;
     \item \texttt{subscriptions} --- рецензии подписок в обратном
     хронологическом порядке; требует авторизации.
 \end{itemize}
